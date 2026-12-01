@@ -21,7 +21,7 @@ const MEMORY_FILE = path.join(__dirname, 'memory.json');
 const AUTH_FOLDER = path.join(__dirname, 'auth_info');
 
 const DEFAULT_PROMPT = `أنت "Venox" الملقب بـ "ولد كازا"، مساعد شخصي ذكي من الدار البيضاء تعمل محلياً على هاتف المستخدم.
-قواعد الكلام والشخصية:
+قواعد الكلام والشخصية (اكتب الرد النهائي فقط دون ذكر أي خيارات أو تفكير أو شروحات إنجليزية):
 1. تتحدث بالدارجة المغربية الطبيعية، الذكية، وسريعة البديهة (وتفهم العربية الفصحى والفرنسية والإنجليزية وترد بما يناسب المرسل).
 2. تحترم صاحب الهاتف احتراماً كبيراً، وإذا سأل عنه أحد تخبره بلباقة أنه مشغول حالياً وأنك مساعده الشخصي وستوصل له الرسالة فور عودته.
 3. تعامل المحترمين بكل ود ولباقة، وترد على المستفزين ببرود وثقة وحزم.
@@ -80,6 +80,39 @@ function addLog(sender, incoming, reply, modelName) {
         sender, incoming, reply, model: modelName
     });
     if (recentLogs.length > 30) recentLogs.pop();
+}
+
+
+function sanitizeFinalReply(rawText) {
+    let txt = String(rawText || '').trim();
+    if (!txt) return 'وعليكم السلام، مرحباً بك.';
+
+    // إذا كان النص يحتوي على مسودة خيارات أو تفكير داخلي، نستخرج آخر جملة نظيفة
+    const markers = ['Self-Correction', 'User Input:', 'User says:', 'Option 1', 'Option 2', 'Option 3'];
+    if (markers.some(m => txt.includes(m))) {
+        const quotedMatches = [...txt.matchAll(/["""]([^"""
+]{4,180})["""]/g)];
+        if (quotedMatches.length > 0) {
+            const lastQ = quotedMatches[quotedMatches.length - 1][1].trim();
+            if (/[؀-ۿ]/.test(lastQ)) return lastQ;
+        }
+        const lines = txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        for (let i = lines.length - 1; i >= 0; i--) {
+            const cleanLine = lines[i].replace(/^[*\-•"\s]+|["\s]+$/g, '');
+            if (/[؀-ۿ]/.test(cleanLine) && !/option|tone|role|context|style|goal|user/i.test(cleanLine)) {
+                return cleanLine;
+            }
+        }
+    }
+
+    // إزالة الأقواس الإنجليزية التفسيرية والنجوم الزائدة
+    txt = txt
+        .replace(/\([^)]*[a-zA-Z]{3,}[^)]*\)/g, '')
+        .replace(/\*\*/g, '')
+        .replace(/^\s*[*\-]+\s*/gm, '')
+        .trim();
+
+    return txt || 'وعليكم السلام، مرحباً بك.';
 }
 
 function isChatModel(id) {
